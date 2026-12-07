@@ -29,9 +29,12 @@
 //! rather than the real board's technical reference manual, and stops well
 //! short of replicating it bit-for-bit:
 //!
-//! - The real register/flash decode has an address-line quirk that aliases
-//!   consecutive flash-chip bytes; this model addresses the loaded ROM
-//!   bytes 1:1 instead.
+//! - The real "main flash" region's address decode (beyond the DiagArea
+//!   span) is read through an addressing scheme this model does not
+//!   replicate -- see [`Picasso4Regs::rom_byte`] -- so reads there may not
+//!   land on the byte a real board would serve at the same offset. The
+//!   DiagArea span itself *is* modelled bit-for-bit (see below): getting
+//!   that one wrong means the board never boots at all.
 //! - A PCI configuration-space shim some driver versions probe, an onboard
 //!   I2C DDC register, and byte-swapped MMIO passthrough to the CL-GD5446
 //!   core are not modelled at all.
@@ -43,8 +46,11 @@
 //!   guard; it is exactly the `flifi` register's bit 0.
 //!
 //! The CL-GD5446 register file (ordinary VGA ports, decoded directly like
-//! [`crate::graffity`] already does) and the DiagArea boot code placement
-//! are modelled faithfully.
+//! [`crate::graffity`] already does) is modelled faithfully. So is the
+//! DiagArea boot code's placement, including the real board's flash chip
+//! quirk: its data lines reach only every other CPU byte lane, so a loaded
+//! file byte lands at *twice* its file-relative offset and the CPU address
+//! in between reads open bus (`src/picasso4.rs`'s `rom_byte`).
 
 use crate::picasso2::CirrusGd5426;
 use crate::zorro::DEVICE_WINDOW_SHIFT;
@@ -146,11 +152,20 @@ impl Picasso4Regs {
 
     fn rom_byte(&self, off: u32) -> Option<u8> {
         let off = off as usize;
-        if (DIAG_DST_OFFSET..DIAG_DST_OFFSET + DIAG_LEN).contains(&off) {
-            return self
-                .rom
-                .get(DIAG_SRC_OFFSET + (off - DIAG_DST_OFFSET))
-                .copied();
+        // The DiagArea boot code sits on a flash chip whose data lines only
+        // reach every other byte lane the CPU can address: a loaded file
+        // byte lands at twice its file-relative offset, and the CPU byte
+        // address in between it and the next one reads open bus. Kickstart's
+        // DiagArea scan (and the boot code itself) depend on this exact
+        // layout to find and run -- serving the bytes 1:1 instead makes the
+        // DiagArea invalid and the board boots as a bare, driverless frame
+        // buffer.
+        if (DIAG_DST_OFFSET..DIAG_DST_OFFSET + DIAG_LEN * 2).contains(&off) {
+            let rel = off - DIAG_DST_OFFSET;
+            if !rel.is_multiple_of(2) {
+                return None;
+            }
+            return self.rom.get(DIAG_SRC_OFFSET + rel / 2).copied();
         }
         if (FLASH_DST_OFFSET..FLASH_DST_OFFSET + FLASH_LEN).contains(&off) {
             let bank = if self.bank & BANK_FLASHBANK != 0 {
@@ -467,11 +482,21 @@ mod tests {
         let mut board = Picasso4Z2::new(test_rom(), 2 * 1024 * 1024).unwrap();
         let mut mem = memory();
         let mut host = DeviceHost::new(&mut mem);
-        // Bank register defaults to flash mapped (UNMAPFLASH clear).
+        // Bank register defaults to flash mapped (UNMAPFLASH clear). Real
+        // boot-code bytes land at twice their file-relative offset; the
+        // CPU address in between reads open bus.
         assert_eq!(board.read(z2_regs(DIAG_DST_OFFSET as u32), 1, &mut host), 0);
         assert_eq!(
+            board.read(z2_regs(DIAG_DST_OFFSET as u32 + 1), 1, &mut host),
+            0xff
+        );
+        assert_eq!(
             board.read(z2_regs(DIAG_DST_OFFSET as u32 + 10), 1, &mut host),
-            10
+            5
+        );
+        assert_eq!(
+            board.read(z2_regs(DIAG_DST_OFFSET as u32 + 11), 1, &mut host),
+            0xff
         );
         // Past the loaded DiagArea span but before the main flash region.
         assert_eq!(board.read(z2_regs(0x4000), 1, &mut host), 0xff);

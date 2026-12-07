@@ -703,15 +703,20 @@ The register/flash-ROM aperture is bank-switched between the loaded ROM
 image and the CL-GD5446's VGA register file by a bank register at its
 offset 0: bit 1 (`UNMAPFLASH`) selects the register file when set, the ROM
 when clear (the reset state, so Kickstart's DiagArea scan can find and run
-the boot code loaded from the ROM's bytes 256-4095 at the aperture's
+the boot code loaded from the ROM's bytes 256-4095, at the aperture's
 `diag_vec` offset `$0200`); a monitor-switch register at offset `$0404` is
-reachable only while `UNMAPFLASH` is set. This model (`src/picasso4.rs`)
-comes from reading another emulator's source rather than the real board's
-technical reference manual, and deliberately stops short of it: an
-address-line quirk that aliases consecutive flash-chip bytes, a PCI
-configuration-space shim, an onboard I2C DDC register, byte-swapped MMIO
-passthrough, and guest-driven flash *programming* are all out of scope --
-see the module's own documentation for the exact simplifications.
+reachable only while `UNMAPFLASH` is set. The DiagArea's flash chip reaches
+only every other CPU byte lane, so a loaded boot-code byte lands at *twice*
+its file-relative offset and the address in between reads open bus --
+getting this wrong leaves Kickstart unable to validate the DiagArea at all,
+so the board would never run its own boot code and would come up as a
+bare, driverless frame buffer. This model (`src/picasso4.rs`) comes from
+reading another emulator's source rather than the real board's technical
+reference manual, and deliberately stops short of it beyond the DiagArea:
+the "main flash" region's own address decode, a PCI configuration-space
+shim, an onboard I2C DDC register, byte-swapped MMIO passthrough, and
+guest-driven flash *programming* are all out of scope -- see the module's
+own documentation for the exact simplifications.
 
 (how-autoconfig-works-in-copperline)=
 ## How autoconfig works in Copperline
