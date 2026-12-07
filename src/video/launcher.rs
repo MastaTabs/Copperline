@@ -601,6 +601,10 @@ pub struct MachineSetup {
     /// preserves this value from loaded configs; the card selector does not
     /// need a separate control for the two period-correct Picasso II/II+ sizes.
     rtg_vram_bytes: usize,
+    /// Picasso IV's flash ROM path. The launcher has no file-picker control
+    /// for it yet; this field only preserves a value a loaded config already
+    /// set, so round-tripping a config through the launcher does not drop it.
+    rtg_picasso4_rom: Option<std::path::PathBuf>,
     // CPU
     cpu: CpuModel,
     fpu: bool,
@@ -1233,6 +1237,7 @@ impl MachineSetup {
         self.identify = base.identify_board;
         self.rtg = base.rtg;
         self.rtg_vram_bytes = base.rtg_vram_bytes;
+        self.rtg_picasso4_rom = base.rtg_picasso4_rom.clone();
         self.cpu = base.cpu;
         self.fpu = base.fpu;
         self.clock_mhz = base.cpu_clock_mhz;

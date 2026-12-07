@@ -140,6 +140,7 @@ impl MachineSetup {
             identify: cfg.identify_board,
             rtg: cfg.rtg,
             rtg_vram_bytes: cfg.rtg_vram_bytes,
+            rtg_picasso4_rom: cfg.rtg_picasso4_rom.clone(),
             cpu: cfg.cpu,
             fpu: cfg.fpu,
             clock_mhz: cfg.cpu_clock_mhz,
@@ -689,6 +690,12 @@ impl MachineSetup {
         }
         if self.rtg_vram_bytes != base.rtg_vram_bytes {
             raw.rtg.vram = Some(format_size(self.rtg_vram_bytes));
+        }
+        if self.rtg_picasso4_rom != base.rtg_picasso4_rom {
+            raw.rtg.picasso4_rom = self
+                .rtg_picasso4_rom
+                .as_ref()
+                .map(|p| p.display().to_string());
         }
         // CPU
         if self.cpu != base.cpu {

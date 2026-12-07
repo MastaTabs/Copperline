@@ -2683,9 +2683,15 @@ fn rtg_card_round_trips_through_raw() {
     assert_eq!(raw.rtg.card.as_deref(), Some("picassoivz2"));
     assert!(MachineSetup::from_raw(&raw).is_err());
     raw.rtg.picasso4_rom = Some("picasso4.rom".to_string());
+    let with_rom = MachineSetup::from_raw(&raw).unwrap();
+    assert_eq!(with_rom.rtg, RtgCard::PicassoIvZ2);
+    // The rom path must survive the trip through MachineSetup's own fields,
+    // not just the initial parse -- round-tripping once more (as opening
+    // the launcher on an already-loaded config does) must not drop it.
+    assert!(with_rom.build_config().is_ok());
     assert_eq!(
-        MachineSetup::from_raw(&raw).unwrap().rtg,
-        RtgCard::PicassoIvZ2
+        with_rom.to_raw().rtg.picasso4_rom.as_deref(),
+        Some("picasso4.rom")
     );
 
     s.cycle(LauncherField::Rtg, true);
