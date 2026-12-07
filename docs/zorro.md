@@ -62,6 +62,8 @@ address each one gets:
 | Picasso II / II+ | `[rtg] card = "picasso2"` / `"picasso2plus"` | II | 2167 / 11 + 12 | 1-2M + 64K |
 | Graffity [Zorro II] | `[rtg] card = "graffityz2"` | II | 2092 / 34 + 33 | 1-2M + 128K |
 | Graffity [Zorro III] | `[rtg] card = "graffityz3"` | III | 2092 / 33 | 16M |
+| Picasso IV [Zorro II] | `[rtg] card = "picassoivz2"` | II | 2167 / 24 + 23 | 2-4M + 128K |
+| Picasso IV [Zorro III] | `[rtg] card = "picassoivz3"` | III | 2167 / 24 | 32M |
 
 The FMV module is put at the front of the chain because its ROM expects
 the first Zorro II placement, `$200000`. On a CDTV the DMAC (Commodore
@@ -675,6 +677,41 @@ pass-through. The Zorro II board takes the strobe anywhere from `+$8000` in
 its register aperture, the Zorro III board anywhere in its switch aperture.
 Neither has a board-level interrupt-enable latch: INT2 follows the
 CL-GD5428 core's own vertical-blank state directly.
+
+### Village Tronic Picasso IV [Zorro II] and [Zorro III]
+
+`[rtg] card = "picassoivz2"`/`"picassoivz3"` fit Picasso IV, under the same
+Village Tronic manufacturer ID as Picasso II/II+ (2167) but a generation-newer
+CL-GD5446 core. Both take 2 or 4 MB of VRAM (`[rtg] vram`). Unlike every
+other RTG board above, the real board's 128 KB flash ROM is not freely
+redistributable, so `[rtg] picasso4_rom` must name a copy (see
+[the configuration guide](guide/configuration)); install the Picasso96
+`PicassoIV.card` driver and its monitor file in the guest.
+
+The Zorro II variant enumerates like Picasso II and Graffity Z2 -- a chained
+VRAM aperture (product 24) and a 128 KB register/flash-ROM aperture (product
+23). The Zorro III variant is a single 32 MB window (product 24, no chained
+identity) with the register/flash-ROM aperture at its base and VRAM at
+`+$800000` (the real board's `PICASSOIV_VRAM2` offset):
+
+| product/offset | size | purpose |
+| --- | ---: | --- |
+| 23 (Z2) / base (Z3) | 128 KB | register/flash-ROM aperture |
+| 24 (Z2) / `+$800000` (Z3) | 2 or 4 MB | linear VRAM aperture |
+
+The register/flash-ROM aperture is bank-switched between the loaded ROM
+image and the CL-GD5446's VGA register file by a bank register at its
+offset 0: bit 1 (`UNMAPFLASH`) selects the register file when set, the ROM
+when clear (the reset state, so Kickstart's DiagArea scan can find and run
+the boot code loaded from the ROM's bytes 256-4095 at the aperture's
+`diag_vec` offset `$0200`); a monitor-switch register at offset `$0404` is
+reachable only while `UNMAPFLASH` is set. This model (`src/picasso4.rs`)
+comes from reading another emulator's source rather than the real board's
+technical reference manual, and deliberately stops short of it: an
+address-line quirk that aliases consecutive flash-chip bytes, a PCI
+configuration-space shim, an onboard I2C DDC register, byte-swapped MMIO
+passthrough, and guest-driven flash *programming* are all out of scope --
+see the module's own documentation for the exact simplifications.
 
 (how-autoconfig-works-in-copperline)=
 ## How autoconfig works in Copperline

@@ -86,6 +86,8 @@ board_types! {
     Copperhf(crate::copperhf::CopperhfBoard) = 13,
     Sf2000Sd(crate::sf2000sd::Sf2000Sd) = 14,
     Flyer(Box<crate::flyer::Flyer>) = 15,
+    Picasso4Z2(Box<crate::picasso4::Picasso4Z2>) = 16,
+    Picasso4Z3(Box<crate::picasso4::Picasso4Z3>) = 17,
 }
 
 #[cfg(test)]

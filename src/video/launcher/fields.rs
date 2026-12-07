@@ -1604,12 +1604,14 @@ pub const MODELS: [MachineModel; 11] = [
 // --- value preset lists for the cycle/stepper controls -------------------
 
 pub(super) const CHIPSETS: [Chipset; 3] = [Chipset::Ocs, Chipset::Ecs, Chipset::Aga];
-pub(super) const RTG_CARDS: [RtgCard; 6] = [
+pub(super) const RTG_CARDS: [RtgCard; 8] = [
     RtgCard::None,
     RtgCard::Picasso2,
     RtgCard::Picasso2Plus,
     RtgCard::GraffityZ2,
+    RtgCard::PicassoIvZ2,
     RtgCard::GraffityZ3,
+    RtgCard::PicassoIvZ3,
     RtgCard::Z3660,
 ];
 pub(super) const AGNUS_CHOICES: [Option<AgnusRevision>; 5] = [

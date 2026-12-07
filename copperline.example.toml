@@ -484,8 +484,13 @@ slow = "512K"
 # Zorro III cards and need a 68020/030/040/060.
 # [rtg]
 # card = "picasso2plus"    # "z3660", "picasso2", "picasso2plus",
-#                          # "graffityz2", "graffityz3", or "none"
+#                          # "graffityz2", "graffityz3", "picassoivz2",
+#                          # "picassoivz3", or "none"
 # vram = "2M"              # Picasso II/II+ and Graffity: "1M" or "2M" (default)
+#                          # Picasso IV: "2M" (default) or "4M"
+# picasso4_rom = "picasso_iv_flash.rom"  # required by picassoivz2/picassoivz3:
+#                          # Picasso IV's flash ROM is not freely
+#                          # redistributable, so it is never bundled
 
 
 # SCSI bus with up to seven drives, on any machine model. Preferred over [ide]

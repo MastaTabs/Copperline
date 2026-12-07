@@ -2658,9 +2658,10 @@ fn rtg_card_round_trips_through_raw() {
     );
     assert!(s.build_config().is_ok());
 
-    // Graffity [Zorro II] is a Zorro II card too, so it cycles on a
-    // 68000 machine right after the Picasso II family; the Zorro III
-    // cards do not (the cycle wraps back to None instead).
+    // Graffity [Zorro II] and Picasso IV [Zorro II] are Zorro II cards
+    // too, so they cycle on a 68000 machine right after the Picasso II
+    // family; the Zorro III cards do not (the cycle wraps back to None
+    // instead).
     s.cycle(LauncherField::Rtg, true);
     assert_eq!(s.rtg, RtgCard::GraffityZ2);
     assert_eq!(s.value_label(LauncherField::Rtg), "Graffity Z2");
@@ -2671,6 +2672,22 @@ fn rtg_card_round_trips_through_raw() {
         RtgCard::GraffityZ2
     );
     assert!(s.build_config().is_ok());
+
+    s.cycle(LauncherField::Rtg, true);
+    assert_eq!(s.rtg, RtgCard::PicassoIvZ2);
+    assert_eq!(s.value_label(LauncherField::Rtg), "Picasso IV Z2");
+    // Picasso IV has no bundled ROM, so it needs [rtg] picasso4_rom before
+    // it round-trips or builds.
+    assert!(s.build_config().is_err());
+    let mut raw = s.to_raw();
+    assert_eq!(raw.rtg.card.as_deref(), Some("picassoivz2"));
+    assert!(MachineSetup::from_raw(&raw).is_err());
+    raw.rtg.picasso4_rom = Some("picasso4.rom".to_string());
+    assert_eq!(
+        MachineSetup::from_raw(&raw).unwrap().rtg,
+        RtgCard::PicassoIvZ2
+    );
+
     s.cycle(LauncherField::Rtg, true);
     assert_eq!(s.rtg, RtgCard::None);
 

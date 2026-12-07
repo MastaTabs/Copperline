@@ -4074,8 +4074,9 @@ vram = "2M"
 ```
 
 `card` is `"picasso2"`, `"picasso2plus"`, `"graffityz2"`, `"graffityz3"`,
-`"z3660"`, or `"none"`; a machine takes at most one. All of these boards give
-the guest high-resolution, high-colour screens through Picasso96.
+`"picassoivz2"`, `"picassoivz3"`, `"z3660"`, or `"none"`; a machine takes at
+most one. All of these boards give the guest high-resolution, high-colour
+screens through Picasso96.
 
 `"picasso2"` fits a Village Tronic Picasso II with a CL-GD5426 graphics
 controller. `"picasso2plus"` fits the later CL-GD5428 revision, reports its
@@ -4110,6 +4111,29 @@ The Z3660 board's stock monitor ships with the `DISPLAYCHAIN=NO` tooltype, which
 models the real hardware's separate RTG monitor and never hands the display
 back to the native screen. On a single-window emulator you usually want
 `DISPLAYCHAIN=YES`, so the one window follows whichever screen is active.
+
+`"picassoivz2"` and `"picassoivz3"` fit Village Tronic's Picasso IV, which
+reuses the same CL-GD5446 chip family as Picasso II/II+ (one step up from the
+II+'s CL-GD5428) under its own autoconfig identity; `vram` selects `"2M"` or
+`"4M"`. `"picassoivz2"` is a Zorro II board; `"picassoivz3"` is Zorro III and
+needs a 32-bit address bus, same restriction as `"graffityz3"`/`"z3660"`.
+Unlike every other board above, Picasso IV has no freely redistributable boot
+ROM to bundle -- its 128K flash image is copyrighted Village Tronic firmware
+-- so fitting either card also needs:
+
+```toml
+[rtg]
+card = "picassoivz2"
+picasso4_rom = "picasso_iv_flash.rom"
+```
+
+`picasso4_rom` is a path to that 128K flash image (resolved like other ROM
+paths: the working directory first, then `[paths] roms`); omitting it when
+`card` asks for a Picasso IV is a configuration error. Install the Picasso96
+`PicassoIV.card` driver and its monitor file in the guest. This model stops
+short of the real board's PCI configuration-space shim, I2C DDC register, and
+guest-driven flash *programming* -- see `crate::picasso4`'s module
+documentation for the exact simplifications.
 
 (freezer-cartridge)=
 ## `[cartridge]` -- freezer cartridge

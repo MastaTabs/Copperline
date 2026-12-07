@@ -6320,6 +6320,8 @@ impl Bus {
             crate::zorro_device::BoardDevice::Picasso2(p) => p.rtg_active(),
             crate::zorro_device::BoardDevice::GraffityZ2(g) => g.rtg_active(),
             crate::zorro_device::BoardDevice::GraffityZ3(g) => g.rtg_active(),
+            crate::zorro_device::BoardDevice::Picasso4Z2(g) => g.rtg_active(),
+            crate::zorro_device::BoardDevice::Picasso4Z3(g) => g.rtg_active(),
             _ => false,
         })
     }
@@ -6335,6 +6337,8 @@ impl Bus {
                 BoardDevice::Picasso2(p) => p.take_scanout_dirty(),
                 BoardDevice::GraffityZ2(g) => g.take_scanout_dirty(),
                 BoardDevice::GraffityZ3(g) => g.take_scanout_dirty(),
+                BoardDevice::Picasso4Z2(g) => g.take_scanout_dirty(),
+                BoardDevice::Picasso4Z3(g) => g.take_scanout_dirty(),
                 _ => false,
             };
         }
@@ -6351,6 +6355,8 @@ impl Bus {
             crate::zorro_device::BoardDevice::Picasso2(p) => p.rtg_frame(out),
             crate::zorro_device::BoardDevice::GraffityZ2(g) => g.rtg_frame(out),
             crate::zorro_device::BoardDevice::GraffityZ3(g) => g.rtg_frame(out),
+            crate::zorro_device::BoardDevice::Picasso4Z2(g) => g.rtg_frame(out),
+            crate::zorro_device::BoardDevice::Picasso4Z3(g) => g.rtg_frame(out),
             _ => None,
         })
     }

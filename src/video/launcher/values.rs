@@ -662,7 +662,7 @@ impl MachineSetup {
                 let cards = if cpu_is_32bit(self.cpu) {
                     &RTG_CARDS[..]
                 } else {
-                    &RTG_CARDS[..4]
+                    &RTG_CARDS[..5]
                 };
                 self.rtg = cycle_slice(cards, self.rtg, forward);
             }
@@ -687,7 +687,10 @@ impl MachineSetup {
                     self.z3_ram = 0;
                     self.mb_ram = 0;
                     self.accel_ram = 0;
-                    if matches!(self.rtg, RtgCard::Z3660 | RtgCard::GraffityZ3) {
+                    if matches!(
+                        self.rtg,
+                        RtgCard::Z3660 | RtgCard::GraffityZ3 | RtgCard::PicassoIvZ3
+                    ) {
                         self.rtg = RtgCard::None;
                     }
                 }

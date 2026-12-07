@@ -124,6 +124,21 @@ const GRAFFITY_Z2_REGS_SIZE: usize = 0x2_0000;
 pub const GRAFFITY_Z3_PRODUCT: u8 = 33;
 const GRAFFITY_Z3_WINDOW_BYTES: usize = 0x0100_0000;
 
+/// Picasso IV linear VRAM aperture, under the same Village Tronic
+/// manufacturer ID as Picasso II/II+ ([`PICASSO2_MANUFACTURER_ID`]).
+pub const PICASSO4_PRODUCT_VRAM: u8 = 24;
+/// Picasso IV [Zorro II] register/flash-ROM aperture, chained to the VRAM
+/// aperture; the Zorro III board has no second identity.
+pub const PICASSO4_Z2_PRODUCT_REGS: u8 = 23;
+/// Picasso IV [Zorro II] register/flash window: 128 KB, matching the real
+/// board's special-register address space.
+const PICASSO4_Z2_REGS_SIZE: usize = 0x2_0000;
+/// Picasso IV [Zorro III]'s single autoconfig window: 32 MB.
+const PICASSO4_Z3_WINDOW_BYTES: usize = 0x0200_0000;
+/// DiagArea vector into the register window's loaded boot code (both
+/// variants): offset `0x0200`, the same convention the A4091 uses.
+const PICASSO4_DIAG_VEC: u16 = 0x0200;
+
 /// Device-window offsets carry this tag to distinguish multiple autoconfig
 /// apertures owned by one [`crate::zorro_device::ZorroDevice`]. Physical
 /// in-tree device windows are at most 128 MB, so bits 31:28 are otherwise
@@ -760,6 +775,75 @@ impl BoardSpec {
             window: 0,
             timing: SlaveTiming::default(),
             diag_vec: None,
+        }
+    }
+
+    /// Picasso IV [Zorro II] linear framebuffer aperture (product 24),
+    /// chained to the register/flash-ROM aperture. Like Picasso II's VRAM
+    /// board, kept out of Exec's free-memory list: Picasso96 owns it.
+    pub fn picasso4_z2_vram(slot: usize, size_bytes: usize) -> Self {
+        Self {
+            name: "Picasso IV VRAM".into(),
+            version: ZorroVersion::II,
+            manufacturer: PICASSO2_MANUFACTURER_ID,
+            product: PICASSO4_PRODUCT_VRAM,
+            serial: 0,
+            size_bytes,
+            backing: BoardBacking::Device(slot),
+            memlist: false,
+            memory_space: true,
+            chained: true,
+            connector: Some(true),
+            no_shutup: false,
+            window: 1,
+            timing: SlaveTiming::default(),
+            diag_vec: None,
+        }
+    }
+
+    /// Picasso IV [Zorro II] register/flash-ROM aperture (product 23),
+    /// carrying the DiagArea boot vector into the loaded flash image.
+    pub fn picasso4_z2_regs(slot: usize) -> Self {
+        Self {
+            name: "Picasso IV registers".into(),
+            version: ZorroVersion::II,
+            manufacturer: PICASSO2_MANUFACTURER_ID,
+            product: PICASSO4_Z2_PRODUCT_REGS,
+            serial: 0,
+            size_bytes: PICASSO4_Z2_REGS_SIZE,
+            backing: BoardBacking::Device(slot),
+            memlist: false,
+            memory_space: false,
+            chained: false,
+            connector: Some(true),
+            no_shutup: false,
+            window: 0,
+            timing: SlaveTiming::default(),
+            diag_vec: Some(PICASSO4_DIAG_VEC),
+        }
+    }
+
+    /// Picasso IV [Zorro III]: one 32 MB window (manufacturer 2167, product
+    /// 24) holding the register/flash-ROM aperture at its base and linear
+    /// VRAM at `+0x800000`. `slot` is the index of the matching
+    /// `Picasso4Z3` device in `Bus::devices`.
+    pub fn picasso4_z3(slot: usize) -> Self {
+        Self {
+            name: "Picasso IV [Zorro III]".into(),
+            version: ZorroVersion::III,
+            manufacturer: PICASSO2_MANUFACTURER_ID,
+            product: PICASSO4_PRODUCT_VRAM,
+            serial: 0,
+            size_bytes: PICASSO4_Z3_WINDOW_BYTES,
+            backing: BoardBacking::Device(slot),
+            memlist: false,
+            memory_space: false,
+            chained: false,
+            connector: Some(true),
+            no_shutup: false,
+            window: 0,
+            timing: SlaveTiming::default(),
+            diag_vec: Some(PICASSO4_DIAG_VEC),
         }
     }
 

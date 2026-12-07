@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Cirrus Logic CL-GD5426/CL-GD5428 graphics controller.
+//! Cirrus Logic CL-GD5426/CL-GD5428/CL-GD5446 graphics controller.
 //!
-//! This is the self-contained chip core used by the Picasso II family. It
-//! models the packed-pixel register paths used by Amiga RTG drivers, direct
-//! linear VRAM, the CL-GD542x BitBLT engine, and the hardware cursor. VGA text
-//! rendering is intentionally absent: the board powers up behind the native
-//! video pass-through and its driver programs a packed-pixel mode from
-//! scratch.
+//! This is the self-contained chip core shared by the Picasso II family and
+//! Graffity (GD5426/GD5428), and the GD5446 variant used for Picasso
+//! IV-style boards. It models the packed-pixel register paths used by Amiga
+//! RTG drivers, direct linear VRAM, the CL-GD542x/GD5446 BitBLT engine, and
+//! the hardware cursor. VGA text rendering is intentionally absent: the
+//! board powers up behind the native video pass-through and its driver
+//! programs a packed-pixel mode from scratch.
 
 use crate::chipset::paula::PAULA_CLOCK_HZ;
 
@@ -22,6 +23,7 @@ const SR_CURSOR_PATTERN: usize = 0x13;
 
 const PART_ID_GD5426: u8 = 0x90;
 const PART_ID_GD5428: u8 = 0x98;
+const PART_ID_GD5446: u8 = 0xb8;
 
 const BLIT_MODE_BACKWARDS: u8 = 0x01;
 const BLIT_MODE_SYSTEM_SOURCE: u8 = 0x04;
@@ -43,6 +45,9 @@ pub enum PixelDepth {
     Rgb555,
     Rgb565,
     Bgr888,
+    /// GD5446-only 32bpp true colour: the same B,G,R byte order as
+    /// [`Self::Bgr888`], padded with an unused fourth byte per pixel.
+    Bgrx8888,
 }
 
 impl PixelDepth {
@@ -51,6 +56,7 @@ impl PixelDepth {
             Self::Clut8 => 1,
             Self::Rgb555 | Self::Rgb565 => 2,
             Self::Bgr888 => 3,
+            Self::Bgrx8888 => 4,
         }
     }
 }
@@ -76,6 +82,11 @@ struct SystemBlit {
 enum CirrusModel {
     Gd5426,
     Gd5428,
+    /// CL-GD5446, the Village Tronic Picasso IV's chip. A generation past the
+    /// 5428: wider BitBLT width/height/address fields (for its larger VRAM),
+    /// a 32bpp true-colour scanout mode, and -- like the II+ -- a latched
+    /// vertical-retrace interrupt.
+    Gd5446,
 }
 
 impl CirrusModel {
@@ -83,6 +94,45 @@ impl CirrusModel {
         match self {
             Self::Gd5426 => PART_ID_GD5426,
             Self::Gd5428 => PART_ID_GD5428,
+            Self::Gd5446 => PART_ID_GD5446,
+        }
+    }
+
+    /// Whether this controller latches a vertical-retrace interrupt onto
+    /// INT2 at all -- a board-wiring fact as much as a chip one: the
+    /// original Picasso II leaves the line disconnected even though the
+    /// GD5426 can raise it.
+    fn has_vsync_latch(self) -> bool {
+        matches!(self, Self::Gd5428 | Self::Gd5446)
+    }
+
+    /// Mask applied to the BitBLT width register's high byte (GR21/GR23).
+    /// The GD5446 widens both fields to reach its larger VRAM and bigger
+    /// blits: 13 bits of width, 11 of height, versus 11 and 10 on the
+    /// 5426/5428.
+    fn blit_width_high_mask(self) -> u8 {
+        if self == Self::Gd5446 {
+            0x1f
+        } else {
+            0x07
+        }
+    }
+
+    fn blit_height_high_mask(self) -> u8 {
+        if self == Self::Gd5446 {
+            0x07
+        } else {
+            0x03
+        }
+    }
+
+    /// Full mask for a BitBLT source/destination address register: 21 bits
+    /// (2 MiB) on the 5426/5428, 22 bits (4 MiB) on the 5446.
+    fn blit_addr_mask(self) -> usize {
+        if self == Self::Gd5446 {
+            0x3f_ffff
+        } else {
+            BLIT_ADDR_MASK
         }
     }
 }
@@ -130,8 +180,12 @@ impl CirrusGd5426 {
         Self::new_model(vram_bytes, CirrusModel::Gd5428)
     }
 
+    pub fn new_gd5446(vram_bytes: usize) -> Self {
+        Self::new_model(vram_bytes, CirrusModel::Gd5446)
+    }
+
     fn new_model(vram_bytes: usize, model: CirrusModel) -> Self {
-        debug_assert!(matches!(vram_bytes, 0x10_0000 | 0x20_0000));
+        debug_assert!(matches!(vram_bytes, 0x10_0000 | 0x20_0000 | 0x40_0000));
         let mut seq = vec![0; 0x100];
         // Power-on VCLK values used by the CL-GD542x BIOS reference model.
         seq[0x0b] = 0x4a;
@@ -480,7 +534,6 @@ impl CirrusGd5426 {
         let doublescan = self.crtc[9] & 0x80 != 0;
         let height = (raw_height + 1) * if doublescan { 2 } else { 1 };
         let pitch_units = usize::from(self.crtc[0x13]) | (usize::from(self.crtc[0x1b] & 0x10) << 4);
-        let pitch = pitch_units * 8;
         let start_units = usize::from(u16::from_be_bytes([self.crtc[0x0c], self.crtc[0x0d]]))
             | (usize::from(self.crtc[0x1b] & 0x01) << 16)
             | (usize::from(self.crtc[0x1b] & 0x04) << 15)
@@ -494,6 +547,13 @@ impl CirrusGd5426 {
             match self.hidden_dac & 0x0f {
                 0 => PixelDepth::Rgb555,
                 1 => PixelDepth::Rgb565,
+                // The GD5446 overloads this slot with 32bpp true colour when
+                // the extended sequencer also asks for it; every other
+                // controller (and the 5446 outside that combination) reads
+                // it as 24bpp.
+                5 if self.model == CirrusModel::Gd5446 && self.seq[7] & 0x08 != 0 => {
+                    PixelDepth::Bgrx8888
+                }
                 5 => PixelDepth::Bgr888,
                 0x0f => match self.seq[7] & 0x0e {
                     0x04 => PixelDepth::Bgr888,
@@ -503,6 +563,9 @@ impl CirrusGd5426 {
                 _ => return None,
             }
         };
+        // The 32bpp mode doubles the meaning of the CRTC offset register,
+        // matching the real GD5446.
+        let pitch = pitch_units * if depth == PixelDepth::Bgrx8888 { 16 } else { 8 };
         Some(DecodedMode {
             width,
             height,
@@ -573,7 +636,9 @@ impl CirrusGd5426 {
                             expand5(v as u8),
                         )
                     }
-                    PixelDepth::Bgr888 => (self.vram[at + 2], self.vram[at + 1], self.vram[at]),
+                    PixelDepth::Bgr888 | PixelDepth::Bgrx8888 => {
+                        (self.vram[at + 2], self.vram[at + 1], self.vram[at])
+                    }
                 };
                 out.push(rgba_word(r, g, b));
             }
@@ -763,11 +828,13 @@ impl CirrusGd5426 {
     }
 
     fn blit_width(&self) -> usize {
-        ((usize::from(self.gfx[0x21] & 7) << 8) | usize::from(self.gfx[0x20])) + 1
+        let high_mask = self.model.blit_width_high_mask();
+        ((usize::from(self.gfx[0x21] & high_mask) << 8) | usize::from(self.gfx[0x20])) + 1
     }
 
     fn blit_height(&self) -> usize {
-        ((usize::from(self.gfx[0x23] & 3) << 8) | usize::from(self.gfx[0x22])) + 1
+        let high_mask = self.model.blit_height_high_mask();
+        ((usize::from(self.gfx[0x23] & high_mask) << 8) | usize::from(self.gfx[0x22])) + 1
     }
 
     fn blit_pitch(&self, low: usize) -> usize {
@@ -775,20 +842,23 @@ impl CirrusGd5426 {
     }
 
     fn blit_addr(&self, low: usize) -> usize {
+        let high_mask = (self.model.blit_addr_mask() >> 16) as u8;
         usize::from(self.gfx[low])
             | (usize::from(self.gfx[low + 1]) << 8)
-            | (usize::from(self.gfx[low + 2] & 0x1f) << 16)
+            | (usize::from(self.gfx[low + 2] & high_mask) << 16)
     }
 
     // The counterpart, for putting an address counter back after a transfer.
-    // The registers hold 21 bits, so an address that ran off either end comes
-    // back wrapped rather than clamped; the unused top bits of the high byte
-    // are left alone.
+    // The registers hold 21 bits (22 on the GD5446), so an address that ran
+    // off either end comes back wrapped rather than clamped; the unused top
+    // bits of the high byte are left alone.
     fn set_blit_addr(&mut self, low: usize, addr: usize) {
-        let addr = addr & BLIT_ADDR_MASK;
+        let mask = self.model.blit_addr_mask();
+        let high_mask = (mask >> 16) as u8;
+        let addr = addr & mask;
         self.gfx[low] = addr as u8;
         self.gfx[low + 1] = (addr >> 8) as u8;
-        self.gfx[low + 2] = (self.gfx[low + 2] & !0x1f) | ((addr >> 16) as u8 & 0x1f);
+        self.gfx[low + 2] = (self.gfx[low + 2] & !high_mask) | ((addr >> 16) as u8 & high_mask);
     }
 
     fn blit_pixel_bytes(&self) -> usize {
@@ -1033,7 +1103,7 @@ impl CirrusGd5426 {
     pub fn tick(&mut self, cck: u32) {
         let old_phase = self.frame_phase_cck;
         self.frame_phase_cck = self.frame_phase_cck.wrapping_add(u64::from(cck));
-        if self.model == CirrusModel::Gd5428
+        if self.model.has_vsync_latch()
             && self.vertical_interrupt_enabled()
             && self.crossed_retrace_start(old_phase, self.frame_phase_cck)
         {
@@ -1050,12 +1120,12 @@ impl CirrusGd5426 {
     }
 
     /// Colour clocks until a tick next latches the vertical-retrace
-    /// interrupt: the next retrace start, while the GD5428's interrupt is
-    /// enabled and not already latched. `None` when no tick can raise it
-    /// (the blitter's busy countdown only settles status bits a register
-    /// read observes).
+    /// interrupt: the next retrace start, while the controller has a vsync
+    /// latch wired up (GD5428, GD5446) and its interrupt is enabled and not
+    /// already latched. `None` when no tick can raise it (the blitter's busy
+    /// countdown only settles status bits a register read observes).
     pub fn next_interrupt_cck(&self) -> Option<u32> {
-        if self.model != CirrusModel::Gd5428
+        if !self.model.has_vsync_latch()
             || !self.vertical_interrupt_enabled()
             || self.vblank_pending
         {
@@ -1494,10 +1564,109 @@ mod tests {
     fn controller_revision_selects_the_cr27_part_id() {
         let mut gd5426 = CirrusGd5426::new(0x10_0000);
         let mut gd5428 = CirrusGd5426::new_gd5428(0x10_0000);
-        for (chip, expected) in [(&mut gd5426, PART_ID_GD5426), (&mut gd5428, PART_ID_GD5428)] {
+        let mut gd5446 = CirrusGd5426::new_gd5446(0x40_0000);
+        for (chip, expected) in [
+            (&mut gd5426, PART_ID_GD5426),
+            (&mut gd5428, PART_ID_GD5428),
+            (&mut gd5446, PART_ID_GD5446),
+        ] {
             chip.io_write(0x3d4, 0x27);
             assert_eq!(chip.io_read(0x3d5), expected);
         }
+    }
+
+    #[test]
+    fn gd5446_widens_blit_width_height_and_address_fields() {
+        let mut gd5428 = CirrusGd5426::new_gd5428(0x20_0000);
+        let mut gd5446 = CirrusGd5426::new_gd5446(0x40_0000);
+        unlock(&mut gd5428);
+        unlock(&mut gd5446);
+
+        // Width register: the GD5446's field is 13 bits versus 11 on the
+        // 5426/5428, so an all-ones write decodes to a larger value.
+        for chip in [&mut gd5428, &mut gd5446] {
+            gfx(chip, 0x20, 0xff);
+            gfx(chip, 0x21, 0xff);
+        }
+        assert_eq!(gd5428.blit_width(), 0x0800);
+        assert_eq!(gd5446.blit_width(), 0x2000);
+
+        // Height register: 11 bits versus 10.
+        for chip in [&mut gd5428, &mut gd5446] {
+            gfx(chip, 0x22, 0xff);
+            gfx(chip, 0x23, 0xff);
+        }
+        assert_eq!(gd5428.blit_height(), 0x0400);
+        assert_eq!(gd5446.blit_height(), 0x0800);
+
+        // Destination address register: 22 bits (4 MiB reach) versus 21.
+        for chip in [&mut gd5428, &mut gd5446] {
+            gfx(chip, 0x28, 0xff);
+            gfx(chip, 0x29, 0xff);
+            gfx(chip, 0x2a, 0xff);
+        }
+        assert_eq!(gd5428.blit_addr(0x28), 0x1f_ffff);
+        assert_eq!(gd5446.blit_addr(0x28), 0x3f_ffff);
+    }
+
+    #[test]
+    fn gd5446_blit_reaches_addresses_past_the_gd5428_limit() {
+        // 0x20_0000 sets bit 21, which the GD5428's 21-bit address field
+        // cannot hold -- it wraps to 0 there, but lands correctly on the
+        // GD5446's wider 22-bit field.
+        const DST: usize = 0x20_0000;
+
+        let mut chip = CirrusGd5426::new_gd5446(0x40_0000);
+        unlock(&mut chip);
+        chip.vram[0] = 0xaa;
+        blit_registers(&mut chip, 1, 1, 1, 1, DST, 0, 0);
+        start_blit(&mut chip);
+        assert_eq!(chip.vram[DST], 0xaa);
+    }
+
+    #[test]
+    fn gd5446_truecolor_mode_doubles_pitch_and_decodes_32bpp() {
+        let mut chip = CirrusGd5426::new_gd5446(0x40_0000);
+        mode(&mut chip, 16, 16, 64);
+        seq(&mut chip, 7, 0x09); // running (bit 0) + 32bpp select (bit 3)
+        chip.hidden_dac = 0xc5;
+
+        let decoded = chip.decode_mode().expect("valid mode");
+        assert_eq!(decoded.depth, PixelDepth::Bgrx8888);
+        assert_eq!(decoded.pitch, 128);
+
+        chip.vram[0..4].copy_from_slice(&[0x20, 0x40, 0x80, 0xaa]);
+        let mut out = Vec::new();
+        assert_eq!(chip.compose_frame(&mut out), Some((16, 16)));
+        assert_eq!(out[0], rgba_word(0x80, 0x40, 0x20));
+    }
+
+    #[test]
+    fn gd5446_latches_vsync_like_the_gd5428_but_the_gd5426_never_does() {
+        for new_chip in [
+            CirrusGd5426::new_gd5428 as fn(usize) -> CirrusGd5426,
+            CirrusGd5426::new_gd5446 as fn(usize) -> CirrusGd5426,
+        ] {
+            let mut chip = new_chip(0x10_0000);
+            mode(&mut chip, 16, 16, 16);
+            crtc(&mut chip, 0, 15);
+            crtc(&mut chip, 6, 20);
+            crtc(&mut chip, 0x10, 16);
+            crtc(&mut chip, 0x11, 0x12);
+            let line_cck = chip.frame_cck() / chip.vertical_total_lines();
+            chip.tick((line_cck * 16) as u32);
+            assert!(chip.vblank_pending());
+        }
+
+        let mut chip = CirrusGd5426::new(0x10_0000);
+        mode(&mut chip, 16, 16, 16);
+        crtc(&mut chip, 0, 15);
+        crtc(&mut chip, 6, 20);
+        crtc(&mut chip, 0x10, 16);
+        crtc(&mut chip, 0x11, 0x12);
+        let line_cck = chip.frame_cck() / chip.vertical_total_lines();
+        chip.tick((line_cck * 16) as u32);
+        assert!(!chip.vblank_pending());
     }
 
     #[test]

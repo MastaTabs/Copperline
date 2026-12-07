@@ -230,6 +230,10 @@ impl Hardware {
             rtg: RawRtg {
                 card: Some(format!("{:?}", cfg.rtg)),
                 vram: Some(cfg.rtg_vram_bytes.to_string()),
+                picasso4_rom: cfg
+                    .rtg_picasso4_rom
+                    .as_ref()
+                    .map(|p| p.display().to_string()),
             },
             boards: cfg.zorro_boards.clone(),
             scsi: cfg

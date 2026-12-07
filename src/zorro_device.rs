@@ -532,6 +532,8 @@ impl ZorroDevice for BoardDevice {
             BoardDevice::Copperhf(d) => ZorroDevice::read(d, off, size, host),
             BoardDevice::Sf2000Sd(d) => ZorroDevice::read(d, off, size, host),
             BoardDevice::Flyer(d) => ZorroDevice::read(d.as_mut(), off, size, host),
+            BoardDevice::Picasso4Z2(d) => ZorroDevice::read(d.as_mut(), off, size, host),
+            BoardDevice::Picasso4Z3(d) => ZorroDevice::read(d.as_mut(), off, size, host),
         }
     }
 
@@ -556,6 +558,8 @@ impl ZorroDevice for BoardDevice {
             BoardDevice::Copperhf(d) => ZorroDevice::write(d, off, size, value, host),
             BoardDevice::Sf2000Sd(d) => ZorroDevice::write(d, off, size, value, host),
             BoardDevice::Flyer(d) => ZorroDevice::write(d.as_mut(), off, size, value, host),
+            BoardDevice::Picasso4Z2(d) => ZorroDevice::write(d.as_mut(), off, size, value, host),
+            BoardDevice::Picasso4Z3(d) => ZorroDevice::write(d.as_mut(), off, size, value, host),
         }
     }
 
@@ -588,6 +592,8 @@ impl ZorroDevice for BoardDevice {
             BoardDevice::Copperhf(d) => ZorroDevice::peek_word(d, off),
             BoardDevice::Sf2000Sd(d) => ZorroDevice::peek_word(d, off),
             BoardDevice::Flyer(d) => ZorroDevice::peek_word(d.as_ref(), off),
+            BoardDevice::Picasso4Z2(d) => ZorroDevice::peek_word(d.as_ref(), off),
+            BoardDevice::Picasso4Z3(d) => ZorroDevice::peek_word(d.as_ref(), off),
         }
     }
 
@@ -612,6 +618,8 @@ impl ZorroDevice for BoardDevice {
             BoardDevice::Copperhf(d) => ZorroDevice::tick(d, cck, host),
             BoardDevice::Sf2000Sd(d) => ZorroDevice::tick(d, cck, host),
             BoardDevice::Flyer(d) => ZorroDevice::tick(d.as_mut(), cck, host),
+            BoardDevice::Picasso4Z2(d) => ZorroDevice::tick(d.as_mut(), cck, host),
+            BoardDevice::Picasso4Z3(d) => ZorroDevice::tick(d.as_mut(), cck, host),
         }
     }
 
@@ -636,6 +644,8 @@ impl ZorroDevice for BoardDevice {
             BoardDevice::Copperhf(d) => ZorroDevice::next_deadline(d),
             BoardDevice::Sf2000Sd(d) => ZorroDevice::next_deadline(d),
             BoardDevice::Flyer(d) => ZorroDevice::next_deadline(d.as_ref()),
+            BoardDevice::Picasso4Z2(d) => ZorroDevice::next_deadline(d.as_ref()),
+            BoardDevice::Picasso4Z3(d) => ZorroDevice::next_deadline(d.as_ref()),
         }
     }
 
@@ -676,6 +686,8 @@ impl ZorroDevice for BoardDevice {
             BoardDevice::Copperhf(d) => ZorroDevice::int2_line(d),
             BoardDevice::Sf2000Sd(d) => ZorroDevice::int2_line(d),
             BoardDevice::Flyer(d) => ZorroDevice::int2_line(d.as_ref()),
+            BoardDevice::Picasso4Z2(d) => ZorroDevice::int2_line(d.as_ref()),
+            BoardDevice::Picasso4Z3(d) => ZorroDevice::int2_line(d.as_ref()),
         }
     }
 
@@ -700,6 +712,8 @@ impl ZorroDevice for BoardDevice {
             BoardDevice::Copperhf(d) => ZorroDevice::int6_line(d),
             BoardDevice::Sf2000Sd(d) => ZorroDevice::int6_line(d),
             BoardDevice::Flyer(d) => ZorroDevice::int6_line(d.as_ref()),
+            BoardDevice::Picasso4Z2(d) => ZorroDevice::int6_line(d.as_ref()),
+            BoardDevice::Picasso4Z3(d) => ZorroDevice::int6_line(d.as_ref()),
         }
     }
 
@@ -724,6 +738,8 @@ impl ZorroDevice for BoardDevice {
             BoardDevice::Copperhf(d) => ZorroDevice::take_activity(d),
             BoardDevice::Sf2000Sd(d) => ZorroDevice::take_activity(d),
             BoardDevice::Flyer(d) => ZorroDevice::take_activity(d.as_mut()),
+            BoardDevice::Picasso4Z2(d) => ZorroDevice::take_activity(d.as_mut()),
+            BoardDevice::Picasso4Z3(d) => ZorroDevice::take_activity(d.as_mut()),
         }
     }
 
@@ -748,6 +764,8 @@ impl ZorroDevice for BoardDevice {
             BoardDevice::Copperhf(d) => ZorroDevice::reset(d),
             BoardDevice::Sf2000Sd(d) => ZorroDevice::reset(d),
             BoardDevice::Flyer(d) => ZorroDevice::reset(d.as_mut()),
+            BoardDevice::Picasso4Z2(d) => ZorroDevice::reset(d.as_mut()),
+            BoardDevice::Picasso4Z3(d) => ZorroDevice::reset(d.as_mut()),
         }
     }
 
@@ -772,6 +790,8 @@ impl ZorroDevice for BoardDevice {
             BoardDevice::Copperhf(d) => ZorroDevice::kind(d),
             BoardDevice::Sf2000Sd(d) => ZorroDevice::kind(d),
             BoardDevice::Flyer(d) => ZorroDevice::kind(d.as_ref()),
+            BoardDevice::Picasso4Z2(d) => ZorroDevice::kind(d.as_ref()),
+            BoardDevice::Picasso4Z3(d) => ZorroDevice::kind(d.as_ref()),
         }
     }
 }
@@ -797,7 +817,9 @@ impl BoardDevice {
             | BoardDevice::GraffityZ3(_)
             | BoardDevice::Toccata(_)
             | BoardDevice::Sf2000Sd(_)
-            | BoardDevice::Flyer(_) => Vec::new(),
+            | BoardDevice::Flyer(_)
+            | BoardDevice::Picasso4Z2(_)
+            | BoardDevice::Picasso4Z3(_) => Vec::new(),
             #[cfg(feature = "mhi")]
             BoardDevice::Mhi(_) => Vec::new(),
             #[cfg(feature = "cd32-fmv")]

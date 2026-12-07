@@ -353,8 +353,12 @@ pub struct Config {
     /// the Zorro chain and presents RTG screens (all pixel formats, core
     /// blitter ops, hardware mouse sprite) to its Picasso96 driver.
     pub rtg: RtgCard,
-    /// Picasso II/II+ and Graffity display memory. Ignored by the Z3660.
+    /// Picasso II/II+, Graffity, and Picasso IV display memory. Ignored by
+    /// the Z3660.
     pub rtg_vram_bytes: usize,
+    /// Picasso IV flash ROM image (`[rtg] picasso4_rom`). Required by
+    /// [`RtgCard::PicassoIvZ2`]/[`RtgCard::PicassoIvZ3`]; `None` otherwise.
+    pub rtg_picasso4_rom: Option<PathBuf>,
     pub floppy: FloppyConfig,
     /// Which floppy drive slots are electrically present. DF0 is the
     /// internal drive and is always present; DF1-DF3 are external drives
@@ -1496,6 +1500,13 @@ pub enum RtgCard {
     /// Atéo Concepts Graffity [Zorro III]: CL-GD5428, 1 or 2 MB VRAM, one
     /// 16 MB autoconfig window.
     GraffityZ3,
+    /// Village Tronic Picasso IV [Zorro II]: CL-GD5446, 2 or 4 MB VRAM, a
+    /// chained VRAM + register/flash aperture pair like Picasso II's.
+    /// Needs `[rtg] picasso4_rom`.
+    PicassoIvZ2,
+    /// Village Tronic Picasso IV [Zorro III]: CL-GD5446, 2 or 4 MB VRAM,
+    /// one 32 MB autoconfig window. Needs `[rtg] picasso4_rom`.
+    PicassoIvZ3,
 }
 
 /// Which SCSI host adapter the `[scsi]` section fits: one of the two Zorro
@@ -3089,6 +3100,7 @@ impl Default for Config {
             hostsocket_transport: None,
             rtg: RtgCard::None,
             rtg_vram_bytes: 2 * 1024 * 1024,
+            rtg_picasso4_rom: None,
             floppy: FloppyConfig::default(),
             floppy_connected: [true, false, false, false],
             floppy_playlists: std::array::from_fn(|_| Vec::new()),

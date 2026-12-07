@@ -785,22 +785,31 @@ impl TryFrom<RawConfig> for Config {
                 "picasso2plus" | "picasso2+" => RtgCard::Picasso2Plus,
                 "graffityz2" => RtgCard::GraffityZ2,
                 "graffityz3" => RtgCard::GraffityZ3,
+                "picassoivz2" => RtgCard::PicassoIvZ2,
+                "picassoivz3" => RtgCard::PicassoIvZ3,
                 _ => {
                     errors.push(anyhow!(
                         "[rtg] card = {raw_card:?} is not known \
                          (expected \"z3660\", \"picasso2\", \"picasso2plus\", \
-                         \"graffityz2\", \"graffityz3\", or \"none\")"
+                         \"graffityz2\", \"graffityz3\", \"picassoivz2\", \
+                         \"picassoivz3\", or \"none\")"
                     ));
                     RtgCard::None
                 }
             },
         };
-        // Only the Picasso II and Graffity cards have configurable display
-        // memory; other cards ignore [rtg] vram entirely, so a leftover
-        // value must not fail an unrelated configuration.
+        // Only the Picasso II, Graffity, and Picasso IV cards have
+        // configurable display memory; other cards ignore [rtg] vram
+        // entirely, so a leftover value must not fail an unrelated
+        // configuration.
         let rtg_vram_bytes = if matches!(
             rtg,
-            RtgCard::Picasso2 | RtgCard::Picasso2Plus | RtgCard::GraffityZ2 | RtgCard::GraffityZ3
+            RtgCard::Picasso2
+                | RtgCard::Picasso2Plus
+                | RtgCard::GraffityZ2
+                | RtgCard::GraffityZ3
+                | RtgCard::PicassoIvZ2
+                | RtgCard::PicassoIvZ3
         ) {
             match raw.rtg.vram.as_deref() {
                 None => defaults.rtg_vram_bytes,
@@ -809,6 +818,12 @@ impl TryFrom<RawConfig> for Config {
         } else {
             defaults.rtg_vram_bytes
         };
+        // Picasso IV has no freely redistributable ROM to bundle: the user
+        // must supply the 128K flash image themselves.
+        let rtg_picasso4_rom = raw
+            .rtg
+            .picasso4_rom
+            .map(|p| crate::paths::locate_media(p, crate::paths::Media::Rom));
 
         let mut scsi = ScsiConfig {
             controller: scsi_controller,
@@ -1411,7 +1426,7 @@ impl TryFrom<RawConfig> for Config {
         errors.extend(validate_mb_ram(mb_ram_bytes, mem_controller, cpu).err());
         errors.extend(validate_accel_ram(accel_ram_bytes, cpu).err());
         errors.extend(validate_z3_ram(z3_ram_bytes, cpu).err());
-        errors.extend(validate_rtg_card(rtg, rtg_vram_bytes, cpu).err());
+        errors.extend(validate_rtg_card(rtg, rtg_vram_bytes, &rtg_picasso4_rom, cpu).err());
         let board_specs = zorro_boards
             .iter()
             .chain(wasm_boards.iter().map(|w| &w.spec));
@@ -1686,6 +1701,7 @@ impl TryFrom<RawConfig> for Config {
             hostsocket_transport,
             rtg,
             rtg_vram_bytes,
+            rtg_picasso4_rom,
             floppy,
             floppy_connected,
             floppy_playlists,
@@ -2706,7 +2722,12 @@ fn validate_accel_ram(accel: usize, cpu: CpuModel) -> Result<()> {
     Ok(())
 }
 
-fn validate_rtg_card(rtg: RtgCard, vram_bytes: usize, cpu: CpuModel) -> Result<()> {
+fn validate_rtg_card(
+    rtg: RtgCard,
+    vram_bytes: usize,
+    picasso4_rom: &Option<PathBuf>,
+    cpu: CpuModel,
+) -> Result<()> {
     if rtg == RtgCard::Z3660 && !cpu.has_32bit_bus() {
         bail!(
             "[rtg] card = \"z3660\" is a Zorro III board and needs a CPU \
@@ -2723,6 +2744,14 @@ fn validate_rtg_card(rtg: RtgCard, vram_bytes: usize, cpu: CpuModel) -> Result<(
             cpu
         );
     }
+    if rtg == RtgCard::PicassoIvZ3 && !cpu.has_32bit_bus() {
+        bail!(
+            "[rtg] card = \"picassoivz3\" is a Zorro III board and needs a CPU \
+             with a 32-bit address bus (68020/68030/68040/68060); {:?} has \
+             a 24-bit bus",
+            cpu
+        );
+    }
     if matches!(
         rtg,
         RtgCard::Picasso2 | RtgCard::Picasso2Plus | RtgCard::GraffityZ2 | RtgCard::GraffityZ3
@@ -2731,6 +2760,26 @@ fn validate_rtg_card(rtg: RtgCard, vram_bytes: usize, cpu: CpuModel) -> Result<(
         bail!(
             "[rtg] vram for Picasso II and Graffity cards must be \"1M\" or \"2M\", got {} bytes",
             vram_bytes
+        );
+    }
+    if matches!(rtg, RtgCard::PicassoIvZ2 | RtgCard::PicassoIvZ3)
+        && !matches!(vram_bytes, 0x20_0000 | 0x40_0000)
+    {
+        bail!(
+            "[rtg] vram for Picasso IV must be \"2M\" or \"4M\", got {} bytes",
+            vram_bytes
+        );
+    }
+    if matches!(rtg, RtgCard::PicassoIvZ2 | RtgCard::PicassoIvZ3) && picasso4_rom.is_none() {
+        bail!(
+            "[rtg] card = \"{}\" needs [rtg] picasso4_rom: Picasso IV has no \
+             freely redistributable flash ROM to bundle, so its 128K image \
+             must be supplied",
+            if rtg == RtgCard::PicassoIvZ2 {
+                "picassoivz2"
+            } else {
+                "picassoivz3"
+            }
         );
     }
     Ok(())

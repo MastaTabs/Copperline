@@ -4625,6 +4625,43 @@ fn build_machine_inner(
             crate::graffity::GraffityZ3::new(cfg.rtg_vram_bytes),
         )));
     }
+    // Village Tronic Picasso IV: the CL-GD5446 core under a chained VRAM +
+    // register/flash-ROM aperture pair on Zorro II, or one 32 MB window on
+    // Zorro III. Unlike every other RTG board, it has no bundled ROM: the
+    // flash image comes from [rtg] picasso4_rom (see crate::picasso4).
+    if matches!(
+        cfg.rtg,
+        crate::config::RtgCard::PicassoIvZ2 | crate::config::RtgCard::PicassoIvZ3
+    ) {
+        let rom_path = cfg.rtg_picasso4_rom.as_deref().ok_or_else(|| {
+            anyhow::anyhow!("[rtg] picasso4_rom is required for a Picasso IV card")
+        })?;
+        let rom = crate::picasso4::load_rom(rom_path)?;
+        let slot = devices.len();
+        if cfg.rtg == crate::config::RtgCard::PicassoIvZ2 {
+            zorro.add_board(crate::zorro::BoardSpec::picasso4_z2_vram(
+                slot,
+                cfg.rtg_vram_bytes,
+            ))?;
+            zorro.add_board(crate::zorro::BoardSpec::picasso4_z2_regs(slot))?;
+            info!(
+                "picassoivz2: CL-GD5446 RTG board with {} MB VRAM on the Zorro chain (slot {slot})",
+                cfg.rtg_vram_bytes / (1024 * 1024)
+            );
+            devices.push(crate::zorro_device::BoardDevice::Picasso4Z2(Box::new(
+                crate::picasso4::Picasso4Z2::new(rom, cfg.rtg_vram_bytes)?,
+            )));
+        } else {
+            zorro.add_board(crate::zorro::BoardSpec::picasso4_z3(slot))?;
+            info!(
+                "picassoivz3: CL-GD5446 RTG board with {} MB VRAM on the Zorro chain (slot {slot})",
+                cfg.rtg_vram_bytes / (1024 * 1024)
+            );
+            devices.push(crate::zorro_device::BoardDevice::Picasso4Z3(Box::new(
+                crate::picasso4::Picasso4Z3::new(rom, cfg.rtg_vram_bytes)?,
+            )));
+        }
+    }
     // The A1000 has no Kickstart ROM: cfg.rom_path is its 64 KiB bootstrap
     // ROM, and a 256 KiB WCS is allocated for it to load Kickstart into from
     // the Kickstart disk in DF0.

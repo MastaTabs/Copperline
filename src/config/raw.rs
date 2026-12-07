@@ -1493,12 +1493,18 @@ pub(crate) struct RawZz9k {
 #[serde(deny_unknown_fields)]
 pub(crate) struct RawRtg {
     /// Card to fit: "z3660", "picasso2", "picasso2plus", "graffityz2",
-    /// "graffityz3", or "none".
+    /// "graffityz3", "picasso4z2", "picasso4z3", or "none".
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) card: Option<String>,
-    /// Picasso II/II+ and Graffity display memory: "1M" or "2M" (default).
+    /// Picasso II/II+, Graffity, and Picasso IV display memory: "1M" or
+    /// "2M" (default); Picasso IV also accepts "4M".
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) vram: Option<String>,
+    /// Picasso IV flash ROM image (128K): unlike every other board here,
+    /// there is no freely redistributable version to bundle, so this
+    /// names a file the user supplies.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) picasso4_rom: Option<String>,
 }
 
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]

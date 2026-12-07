@@ -6588,6 +6588,8 @@ fn rtg_card_name(card: RtgCard) -> &'static str {
         RtgCard::Z3660 => "Z3660",
         RtgCard::GraffityZ2 => "Graffity Z2",
         RtgCard::GraffityZ3 => "Graffity Z3",
+        RtgCard::PicassoIvZ2 => "Picasso IV Z2",
+        RtgCard::PicassoIvZ3 => "Picasso IV Z3",
     }
 }
 
@@ -6599,6 +6601,8 @@ fn rtg_card_value(card: RtgCard) -> &'static str {
         RtgCard::Z3660 => "z3660",
         RtgCard::GraffityZ2 => "graffityz2",
         RtgCard::GraffityZ3 => "graffityz3",
+        RtgCard::PicassoIvZ2 => "picassoivz2",
+        RtgCard::PicassoIvZ3 => "picassoivz3",
     }
 }
 
