@@ -18,29 +18,30 @@
 //! Village Tronic firmware, so `[rtg] picasso4_rom` names a file the user
 //! supplies (see [](guide/configuration)). [`load_rom`] reads it, and
 //! [`Picasso4Z2::new`]/[`Picasso4Z3::new`] serve two pieces of it from the
-//! register aperture: the DiagArea boot code (file bytes `256..4096`, at
-//! window offset `0x0200`) that gets Picasso96's `PicassoIV.card` running,
-//! and the "main flash" region (file bytes `16384..114688`, at window
-//! offset `0x8000`) read-only.
+//! register aperture, both through the same chip-level encoding
+//! ([`Picasso4Regs::doubled_byte`]): the DiagArea boot code (file bytes
+//! `256..4096`, at window offset `0x0200`) that gets Picasso96's
+//! `PicassoIV.card` running, and the "main flash" region (file bytes
+//! `16384..65536`, at window offset `0x8000`) read-only. The board's own
+//! firmware reads a size field from the start of that main flash region --
+//! at the same doubled stride -- to decide whether to proceed at all, so
+//! this is load-bearing: serving it densely (an earlier version of this
+//! model did) corrupts that field and the init silently aborts.
 //!
 //! ## Known simplifications
 //!
 //! This model comes from reading another emulator's (amiberry's) source
+//! and from reading the board's own init code once copied into guest RAM,
 //! rather than the real board's technical reference manual, and stops well
 //! short of replicating it bit-for-bit:
 //!
-//! - The real "main flash" region's address decode (beyond the DiagArea
-//!   span) is read through an addressing scheme this model does not
-//!   replicate -- see [`Picasso4Regs::rom_byte`] -- so reads there may not
-//!   land on the byte a real board would serve at the same offset. The
-//!   DiagArea span itself *is* modelled bit-for-bit (see below): getting
-//!   that one wrong means the board never boots at all.
 //! - A PCI configuration-space shim some driver versions probe, an onboard
 //!   I2C DDC register, and byte-swapped MMIO passthrough to the CL-GD5446
 //!   core are not modelled at all.
 //! - Guest-driven flash *programming* (erase/write) is not modelled: the
 //!   loaded ROM is read-only here. The `BANK_FLASHBANK` bit is honoured
-//!   only as an alternate read offset into the loaded image.
+//!   only as an alternate file-byte offset into the loaded image; its real
+//!   stride is not confirmed.
 //! - The monitor-switch decision omits the real board's extra CL-GD5446
 //!   CR51 gate and its "stay native until the first switch after reset"
 //!   guard; it is exactly the `flifi` register's bit 0.
@@ -75,13 +76,17 @@ const DIAG_LEN: usize = 4096 - DIAG_SRC_OFFSET;
 const FLASH_SRC_OFFSET: usize = 16384;
 /// Register-window offset the main flash region is served from.
 const FLASH_DST_OFFSET: usize = 0x8000;
-/// `GFXBOARD_AUTOCONFIG_SIZE - 32768` (`PICASSOIV_MAX_FLASH`): how much of
-/// the image the real board's loader copies into the main flash region.
-const FLASH_LEN: usize = ROM_SIZE - FLASH_DST_OFFSET;
+/// `GFXBOARD_AUTOCONFIG_SIZE - 32768` (`PICASSOIV_MAX_FLASH`): the register
+/// window's budget for the main flash region, in CPU-visible bytes. Real
+/// bytes there land at twice their file-relative offset (see
+/// [`Picasso4Regs::doubled_byte`]), same as the DiagArea -- it is the same
+/// physical flash chip -- so this budget holds half as many real bytes.
+const FLASH_WINDOW_LEN: usize = ROM_SIZE - FLASH_DST_OFFSET;
+const FLASH_LEN: usize = FLASH_WINDOW_LEN / 2;
 /// Bank-switch register bits, at register-window offset 0.
 const BANK_UNMAPFLASH: u8 = 0x02;
 const BANK_FLASHBANK: u8 = 0x80;
-/// The alternate read offset `BANK_FLASHBANK` selects into the loaded
+/// The alternate file-byte offset `BANK_FLASHBANK` selects into the loaded
 /// image's main flash region.
 const FLASH_BANK_STRIDE: usize = 0x1_0000;
 /// Monitor-switch register offset, live only while `BANK_UNMAPFLASH` is set.
@@ -150,33 +155,35 @@ impl Picasso4Regs {
         self.flifi & 1 == 0 && self.chip.video_valid()
     }
 
+    /// This flash chip's data lines reach only every other byte lane the
+    /// CPU can address: a real byte lands at twice its file-relative
+    /// offset, and the CPU address in between reads open bus. This applies
+    /// uniformly across the whole register/flash-ROM aperture -- the
+    /// DiagArea boot code and the "main flash" region are the same
+    /// physical chip -- and the board's own firmware depends on it: its
+    /// DiagArea init code reads a size field from the main flash region at
+    /// this same stride to decide whether to proceed, so serving that
+    /// region densely (as an earlier version of this model did) corrupts
+    /// the value it reads and makes the init abort.
+    fn doubled_byte(&self, rel: usize, src_offset: usize, len: usize) -> Option<u8> {
+        if rel >= len * 2 || !rel.is_multiple_of(2) {
+            return None;
+        }
+        self.rom.get(src_offset + rel / 2).copied()
+    }
+
     fn rom_byte(&self, off: u32) -> Option<u8> {
         let off = off as usize;
-        // The DiagArea boot code sits on a flash chip whose data lines only
-        // reach every other byte lane the CPU can address: a loaded file
-        // byte lands at twice its file-relative offset, and the CPU byte
-        // address in between it and the next one reads open bus. Kickstart's
-        // DiagArea scan (and the boot code itself) depend on this exact
-        // layout to find and run -- serving the bytes 1:1 instead makes the
-        // DiagArea invalid and the board boots as a bare, driverless frame
-        // buffer.
         if (DIAG_DST_OFFSET..DIAG_DST_OFFSET + DIAG_LEN * 2).contains(&off) {
-            let rel = off - DIAG_DST_OFFSET;
-            if !rel.is_multiple_of(2) {
-                return None;
-            }
-            return self.rom.get(DIAG_SRC_OFFSET + rel / 2).copied();
+            return self.doubled_byte(off - DIAG_DST_OFFSET, DIAG_SRC_OFFSET, DIAG_LEN);
         }
-        if (FLASH_DST_OFFSET..FLASH_DST_OFFSET + FLASH_LEN).contains(&off) {
+        if (FLASH_DST_OFFSET..FLASH_DST_OFFSET + FLASH_LEN * 2).contains(&off) {
             let bank = if self.bank & BANK_FLASHBANK != 0 {
                 FLASH_BANK_STRIDE
             } else {
                 0
             };
-            return self
-                .rom
-                .get(FLASH_SRC_OFFSET + bank + (off - FLASH_DST_OFFSET))
-                .copied();
+            return self.doubled_byte(off - FLASH_DST_OFFSET, FLASH_SRC_OFFSET + bank, FLASH_LEN);
         }
         None
     }
@@ -450,8 +457,10 @@ mod tests {
     }
 
     /// A synthetic 128K image: the DiagArea source span (file bytes
-    /// 256..4096) filled with its own byte offset, and the main flash span
-    /// (16384..114688) filled with `0xAA`.
+    /// 256..4096) filled with its own byte offset, the main flash span
+    /// filled with `0xAA`, and its `BANK_FLASHBANK`-selected span (one
+    /// `FLASH_BANK_STRIDE` further into the file) filled with `0x55` so a
+    /// test can tell the two apart.
     fn test_rom() -> Vec<u8> {
         let mut rom = vec![0u8; ROM_SIZE];
         for (i, b) in rom[DIAG_SRC_OFFSET..4096].iter_mut().enumerate() {
@@ -459,6 +468,10 @@ mod tests {
         }
         for b in &mut rom[FLASH_SRC_OFFSET..FLASH_SRC_OFFSET + FLASH_LEN] {
             *b = 0xaa;
+        }
+        let banked = FLASH_SRC_OFFSET + FLASH_BANK_STRIDE;
+        for b in &mut rom[banked..banked + FLASH_LEN] {
+            *b = 0x55;
         }
         rom
     }
@@ -511,12 +524,33 @@ mod tests {
             board.read(z2_regs(FLASH_DST_OFFSET as u32), 1, &mut host),
             0xaa
         );
-        // Setting FLASHBANK still reads inside the loaded span (the test
-        // image fills the whole span with the same byte, so this only
-        // proves the offset changed, not that it reads the "other half").
+        // Setting FLASHBANK switches to the other half of the test image.
         board.write(z2_regs(0), 1, BANK_FLASHBANK as u32, &mut host);
         assert_eq!(
             board.read(z2_regs(FLASH_DST_OFFSET as u32), 1, &mut host),
+            0x55
+        );
+    }
+
+    /// The real board's firmware reads a size field from this region at
+    /// this exact stride to decide whether to proceed at all (see the
+    /// module docs); getting the stride wrong here is a boot-blocking bug,
+    /// not a cosmetic one.
+    #[test]
+    fn z2_main_flash_doubles_addresses_like_the_diag_area() {
+        let mut board = Picasso4Z2::new(test_rom(), 2 * 1024 * 1024).unwrap();
+        let mut mem = memory();
+        let mut host = DeviceHost::new(&mut mem);
+        assert_eq!(
+            board.read(z2_regs(FLASH_DST_OFFSET as u32), 1, &mut host),
+            0xaa
+        );
+        assert_eq!(
+            board.read(z2_regs(FLASH_DST_OFFSET as u32 + 1), 1, &mut host),
+            0xff
+        );
+        assert_eq!(
+            board.read(z2_regs(FLASH_DST_OFFSET as u32 + 2), 1, &mut host),
             0xaa
         );
     }
