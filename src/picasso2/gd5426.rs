@@ -1142,6 +1142,30 @@ impl CirrusGd5426 {
         Some(u32::try_from(next - old).unwrap_or(u32::MAX).max(1))
     }
 
+    /// Colour clocks until a tick next crosses this frame's retrace-start
+    /// phase, regardless of whether the vertical-retrace interrupt is wired
+    /// up, enabled, or already latched. A board's `next_deadline` needs this
+    /// in addition to [`Self::next_interrupt_cck`]: `input_status_0`'s and
+    /// `input_status_1`'s display-enable/retrace bits are observable,
+    /// time-dependent state too, and guest firmware that settles a DAC-sense
+    /// loop by polling them directly -- never touching an interrupt-enable
+    /// bit at all -- needs the chip ticked regularly enough to see them
+    /// change. `None` only when the sequencer isn't running, so there is no
+    /// meaningful frame timing to report at all.
+    pub fn next_status_edge_cck(&self) -> Option<u32> {
+        if self.seq[7] & 1 == 0 {
+            return None;
+        }
+        let frame = u128::from(self.frame_cck().max(1));
+        let phase = u128::from(self.retrace_start_cck()).min(frame - 1);
+        let old = u128::from(self.frame_phase_cck);
+        let mut next = old - old % frame + phase;
+        if next <= old {
+            next += frame;
+        }
+        Some(u32::try_from(next - old).unwrap_or(u32::MAX).max(1))
+    }
+
     fn dot_clock_hz(&self) -> f64 {
         let clock = usize::from((self.misc_output >> 2) & 3);
         let n = f64::from(self.seq[0x0b + clock] & 0x7f);
@@ -1717,6 +1741,37 @@ mod tests {
             // Acknowledge, then predict the next field's.
             crtc(&mut chip, 0x11, 0x02);
             crtc(&mut chip, 0x11, 0x12);
+        }
+    }
+
+    /// Unlike `next_interrupt_cck`, this must keep reporting a deadline with
+    /// no interrupt enabled and no latch armed: guest firmware settling a
+    /// DAC-sense loop polls input_status_0/1's raw bits directly and never
+    /// touches an interrupt-enable bit at all, so the board still needs
+    /// ticking regularly enough for those bits to change.
+    #[test]
+    fn status_edge_deadline_runs_with_no_interrupt_armed_at_all() {
+        let mut chip = CirrusGd5426::new_gd5428(0x10_0000);
+        assert_eq!(
+            chip.next_status_edge_cck(),
+            None,
+            "sequencer not running yet"
+        );
+        mode(&mut chip, 16, 16, 16);
+        crtc(&mut chip, 0, 15);
+        crtc(&mut chip, 6, 20);
+        crtc(&mut chip, 0x10, 16);
+        // CR$11 left at its power-on value: the retrace interrupt is not
+        // enabled, and next_interrupt_cck reports nothing at all.
+        assert_eq!(chip.next_interrupt_cck(), None);
+        for _ in 0..3 {
+            let due = chip
+                .next_status_edge_cck()
+                .expect("sequencer running: always a deadline");
+            chip.tick(due);
+            // Crossing it keeps producing a fresh one -- it never latches
+            // and gets stuck the way the interrupt deadline does.
+            assert!(chip.next_status_edge_cck().is_some());
         }
     }
 

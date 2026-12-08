@@ -185,9 +185,11 @@ impl ZorroDevice for GraffityZ2 {
     }
 
     fn next_deadline(&self) -> crate::zorro_device::DeviceDeadline {
-        // The retrace latch is the only state a tick changes that leaves
-        // the board.
-        crate::zorro_device::DeviceDeadline::from_cck(self.chip.next_interrupt_cck())
+        // Besides the retrace latch, guest firmware can poll
+        // input_status_0/1's display-enable and retrace bits directly
+        // without ever enabling an interrupt, so this needs a deadline
+        // whenever the sequencer is running at all.
+        crate::zorro_device::DeviceDeadline::from_cck(self.chip.next_status_edge_cck())
     }
 
     fn reset(&mut self) {
@@ -311,9 +313,11 @@ impl ZorroDevice for GraffityZ3 {
     }
 
     fn next_deadline(&self) -> crate::zorro_device::DeviceDeadline {
-        // The retrace latch is the only state a tick changes that leaves
-        // the board.
-        crate::zorro_device::DeviceDeadline::from_cck(self.chip.next_interrupt_cck())
+        // Besides the retrace latch, guest firmware can poll
+        // input_status_0/1's display-enable and retrace bits directly
+        // without ever enabling an interrupt, so this needs a deadline
+        // whenever the sequencer is running at all.
+        crate::zorro_device::DeviceDeadline::from_cck(self.chip.next_status_edge_cck())
     }
 
     fn reset(&mut self) {

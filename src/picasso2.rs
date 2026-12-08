@@ -179,13 +179,11 @@ impl ZorroDevice for Picasso2 {
     }
 
     fn next_deadline(&self) -> crate::zorro_device::DeviceDeadline {
-        // The retrace latch is the only state a tick changes that leaves
-        // the board; only the Picasso II+ wires it to INT2.
-        crate::zorro_device::DeviceDeadline::from_cck(
-            (self.plus && self.interrupt_enabled)
-                .then(|| self.chip.next_interrupt_cck())
-                .flatten(),
-        )
+        // Besides the retrace latch (only the Picasso II+ wires it to
+        // INT2), guest firmware can poll input_status_0/1's display-enable
+        // and retrace bits directly without ever enabling an interrupt, so
+        // this needs a deadline whenever the sequencer is running at all.
+        crate::zorro_device::DeviceDeadline::from_cck(self.chip.next_status_edge_cck())
     }
 
     fn reset(&mut self) {

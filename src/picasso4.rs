@@ -320,7 +320,12 @@ impl ZorroDevice for Picasso4Z2 {
     }
 
     fn next_deadline(&self) -> crate::zorro_device::DeviceDeadline {
-        crate::zorro_device::DeviceDeadline::from_cck(self.regs.chip.next_interrupt_cck())
+        // Besides the retrace latch, guest firmware can poll
+        // input_status_0/1's display-enable and retrace bits directly
+        // without ever enabling an interrupt -- the real board's DAC-sense
+        // settling loop does exactly this -- so this needs a deadline
+        // whenever the sequencer is running at all.
+        crate::zorro_device::DeviceDeadline::from_cck(self.regs.chip.next_status_edge_cck())
     }
 
     fn reset(&mut self) {
@@ -422,7 +427,12 @@ impl ZorroDevice for Picasso4Z3 {
     }
 
     fn next_deadline(&self) -> crate::zorro_device::DeviceDeadline {
-        crate::zorro_device::DeviceDeadline::from_cck(self.regs.chip.next_interrupt_cck())
+        // Besides the retrace latch, guest firmware can poll
+        // input_status_0/1's display-enable and retrace bits directly
+        // without ever enabling an interrupt -- the real board's DAC-sense
+        // settling loop does exactly this -- so this needs a deadline
+        // whenever the sequencer is running at all.
+        crate::zorro_device::DeviceDeadline::from_cck(self.regs.chip.next_status_edge_cck())
     }
 
     fn reset(&mut self) {
