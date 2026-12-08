@@ -42,9 +42,12 @@
 //!   loaded ROM is read-only here. The `BANK_FLASHBANK` bit is honoured
 //!   only as an alternate file-byte offset into the loaded image; its real
 //!   stride is not confirmed.
-//! - The monitor-switch decision omits the real board's extra CL-GD5446
-//!   CR51 gate and its "stay native until the first switch after reset"
-//!   guard; it is exactly the `flifi` register's bit 0.
+//! - The monitor-switch decision is exactly the `flifi` register's bit 0,
+//!   reset to native pass-through like real hardware does. It omits the
+//!   real board's extra CL-GD5446 CR51 gate (falls back to RTG when the
+//!   video-capture/overlay block isn't configured) and its debounce over
+//!   several VSYNCs; porting the CR51 gate was tried and reverted; see
+//!   [`Picasso4Regs::rtg_active`].
 //!
 //! The CL-GD5446 register file (ordinary VGA ports, decoded directly like
 //! [`crate::graffity`] already does) is modelled faithfully. So is the
@@ -138,19 +141,41 @@ impl Picasso4Regs {
             chip: CirrusGd5426::new_gd5446(vram_bytes),
             rom,
             bank: 0,
-            flifi: 0,
+            flifi: 1,
         }
     }
 
     fn reset(&mut self) {
         self.chip.reset();
         self.bank = 0;
-        self.flifi = 0;
+        // Real hardware (confirmed against amiberry's `gfxboard.cpp`, which
+        // resets its own `picassoiv_flifi` to 1) comes up pass-through: the
+        // flicker-fixer defaults to showing the Amiga's own picture until a
+        // driver explicitly asks for the VGA/RTG side, not the other way
+        // round. Resetting to 0 here (an earlier version of this model
+        // did) meant any CRTC programming at all -- including a board's own
+        // DiagArea diagnostics, which touch the CRTC long before any real
+        // driver loads -- made the board appear to switch itself to RTG
+        // with nobody having asked it to.
+        self.flifi = 1;
     }
 
     /// The `flifi` register's bit 0, electrically: clear selects the VGA
-    /// (RTG) output, set selects native Amiga pass-through. See the
-    /// module's "Known simplifications" for what real hardware adds on top.
+    /// (RTG) output, set selects native Amiga pass-through. Real hardware
+    /// (per amiberry's `gfxboard.cpp`, `picassoiv_checkswitch`) also gates
+    /// pass-through on the Cirrus chip's video-overlay/capture block being
+    /// configured (CRTC index 0x51 bit 3) -- without it there is nothing
+    /// for the flicker-fixer to pass through, so real hardware falls back
+    /// to its own framebuffer regardless of `flifi` -- and debounces the
+    /// switch over several VSYNCs so a momentary register write mid-probe
+    /// cannot flicker the display. Neither is reproduced here: porting just
+    /// the capture-block gate was tried and measurably backfired, since
+    /// nothing in this model's boot path yet drives that register to a
+    /// configured state, so the fallback it is meant to be a *temporary*
+    /// detour through just stayed latched for the rest of the session --
+    /// the same class of bug as the one `flifi`'s own default below fixes.
+    /// `flifi` alone is enough to track real hardware for every case
+    /// exercised so far.
     fn rtg_active(&self) -> bool {
         self.flifi & 1 == 0 && self.chip.video_valid()
     }
@@ -627,15 +652,18 @@ mod tests {
     }
 
     #[test]
-    fn reset_remaps_flash_and_clears_the_monitor_switch() {
+    fn reset_remaps_flash_and_restores_native_passthrough() {
         let mut board = Picasso4Z2::new(test_rom(), 2 * 1024 * 1024).unwrap();
         let mut mem = memory();
         let mut host = DeviceHost::new(&mut mem);
         board.write(z2_regs(0), 1, BANK_UNMAPFLASH as u32, &mut host);
-        board.write(z2_regs(FLIFI_OFFSET), 1, 1, &mut host);
+        board.write(z2_regs(FLIFI_OFFSET), 1, 0, &mut host);
         board.reset();
         assert_eq!(board.read(z2_regs(DIAG_DST_OFFSET as u32), 1, &mut host), 0);
-        assert_eq!(board.regs.flifi, 0);
+        assert_eq!(
+            board.regs.flifi, 1,
+            "reset restores native pass-through, like real hardware"
+        );
     }
 
     #[test]
