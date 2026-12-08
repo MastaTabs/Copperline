@@ -1142,6 +1142,30 @@ impl CirrusGd5426 {
         Some(u32::try_from(next - old).unwrap_or(u32::MAX).max(1))
     }
 
+    /// Below this, a CRTC is not describing a real raster: reset-state
+    /// `crtc[0]`/`crtc[6]`/`crtc[7]` alone already produce a `frame_cck()`
+    /// around 11, and [`Self::next_status_edge_cck`] reporting that as a
+    /// hard deadline turns the CPU's whole event horizon -- shared by every
+    /// device on the bus, not just this one -- into batches a few colour
+    /// clocks wide for as long as the sequencer stays enabled with no real
+    /// mode ever programmed (exactly the state a fitted board sits in all
+    /// session when no driver loads to give it one). Any mode a real driver
+    /// programs has a `frame_cck()` at least in the tens of thousands, far
+    /// above this, so flooring only the degenerate case changes nothing for
+    /// a real one.
+    ///
+    /// Kept small, not frame-sized: a settling loop that polls this status
+    /// (the DAC-sense loop is the known example) only ever sees whatever
+    /// value is current as of the *last* tick, frozen until the next one --
+    /// a coarser floor was tried first and measurably backfired, leaving
+    /// the loop staring at one frozen value for far longer than it took the
+    /// un-floored, pathologically frequent case to accumulate the same
+    /// count of observed transitions. This value trades a still-enormous
+    /// (~180x) cut in check-in frequency against keeping that resync fine
+    /// enough for such a loop to settle in on the order of a second rather
+    /// than a minute.
+    const MIN_STATUS_FRAME_CCK: u32 = 2_000;
+
     /// Colour clocks until a tick next crosses this frame's retrace-start
     /// phase, regardless of whether the vertical-retrace interrupt is wired
     /// up, enabled, or already latched. A board's `next_deadline` needs this
@@ -1151,12 +1175,20 @@ impl CirrusGd5426 {
     /// loop by polling them directly -- never touching an interrupt-enable
     /// bit at all -- needs the chip ticked regularly enough to see them
     /// change. `None` only when the sequencer isn't running, so there is no
-    /// meaningful frame timing to report at all.
+    /// meaningful frame timing to report at all. The frame period is
+    /// floored at [`Self::MIN_STATUS_FRAME_CCK`] so a degenerate
+    /// (unprogrammed) CRTC still settles such a loop in a bounded,
+    /// frame-ish cadence instead of pinning the whole bus to its true,
+    /// pathologically tiny period.
     pub fn next_status_edge_cck(&self) -> Option<u32> {
         if self.seq[7] & 1 == 0 {
             return None;
         }
-        let frame = u128::from(self.frame_cck().max(1));
+        let frame = u128::from(
+            self.frame_cck()
+                .max(1)
+                .max(u64::from(Self::MIN_STATUS_FRAME_CCK)),
+        );
         let phase = u128::from(self.retrace_start_cck()).min(frame - 1);
         let old = u128::from(self.frame_phase_cck);
         let mut next = old - old % frame + phase;
@@ -1257,7 +1289,22 @@ impl CirrusGd5426 {
         let mode = self.decode_mode();
         let display_lines =
             mode.map_or(0, |m| if m.doublescan { m.height / 2 } else { m.height }) as u64;
-        let in_display = line < display_lines;
+        let in_v_display = line < display_lines;
+        // Real Display Enable is low only while *both* the raster line and
+        // the pixel within it are in the active region: it also toggles
+        // once per scanline for horizontal blanking, not just once a frame
+        // for vertical blanking. Guest firmware that times itself by
+        // counting Display Enable edges (the DAC-sense settling loop's own
+        // comment calls its budget "2000 lines") depends on that scanline
+        // rate; collapsing it to vertical-only turns each counted "line"
+        // into a wait for a whole frame instead, off by the frame/line
+        // ratio (several hundredfold for a real mode).
+        let within_line = phase % line_cck;
+        let h_total = self.horizontal_total_pixels().max(1);
+        let h_active = u64::from(self.crtc[1]).saturating_add(1).min(h_total);
+        let h_active_cck = (line_cck * h_active / h_total).max(1);
+        let in_h_display = within_line < h_active_cck;
+        let in_display = in_v_display && in_h_display;
         (if in_retrace { 0x08 } else { 0 }) | if in_display { 0 } else { 0x01 }
     }
 }
