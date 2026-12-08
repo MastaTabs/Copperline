@@ -124,12 +124,23 @@ const GRAFFITY_Z2_REGS_SIZE: usize = 0x2_0000;
 pub const GRAFFITY_Z3_PRODUCT: u8 = 33;
 const GRAFFITY_Z3_WINDOW_BYTES: usize = 0x0100_0000;
 
-/// Picasso IV linear VRAM aperture, under the same Village Tronic
-/// manufacturer ID as Picasso II/II+ ([`PICASSO2_MANUFACTURER_ID`]).
-pub const PICASSO4_PRODUCT_VRAM: u8 = 24;
+/// Picasso IV [Zorro II] linear VRAM aperture ("MEM1" in the real board's
+/// own `FindBoards.c`), under the same Village Tronic manufacturer ID as
+/// Picasso II/II+ ([`PICASSO2_MANUFACTURER_ID`]). Distinct from
+/// [`PICASSO4_Z3_PRODUCT`]: the real resource's autoconfig scan switches on
+/// this product ID to decide which register/memory offset formula applies
+/// to the board it just found, so reusing the Z3 board's product ID here
+/// (as an earlier version of this model did) makes the real firmware apply
+/// the Z3 board's `+0x600000`-from-VRAM-base register formula to a Z2
+/// board, landing every subsequent register access on unmapped bus.
+pub const PICASSO4_Z2_PRODUCT_MEM1: u8 = 21;
 /// Picasso IV [Zorro II] register/flash-ROM aperture, chained to the VRAM
 /// aperture; the Zorro III board has no second identity.
 pub const PICASSO4_Z2_PRODUCT_REGS: u8 = 23;
+/// Picasso IV [Zorro III]'s single autoconfig identity ("Z3" in the real
+/// board's own `FindBoards.c`), under the same Village Tronic manufacturer
+/// ID as Picasso II/II+ ([`PICASSO2_MANUFACTURER_ID`]).
+pub const PICASSO4_Z3_PRODUCT: u8 = 24;
 /// Picasso IV [Zorro II] register/flash window: 128 KB, matching the real
 /// board's special-register address space.
 const PICASSO4_Z2_REGS_SIZE: usize = 0x2_0000;
@@ -778,15 +789,16 @@ impl BoardSpec {
         }
     }
 
-    /// Picasso IV [Zorro II] linear framebuffer aperture (product 24),
-    /// chained to the register/flash-ROM aperture. Like Picasso II's VRAM
-    /// board, kept out of Exec's free-memory list: Picasso96 owns it.
+    /// Picasso IV [Zorro II] linear framebuffer aperture (product 21,
+    /// "MEM1"), chained to the register/flash-ROM aperture. Like Picasso
+    /// II's VRAM board, kept out of Exec's free-memory list: Picasso96 owns
+    /// it.
     pub fn picasso4_z2_vram(slot: usize, size_bytes: usize) -> Self {
         Self {
             name: "Picasso IV VRAM".into(),
             version: ZorroVersion::II,
             manufacturer: PICASSO2_MANUFACTURER_ID,
-            product: PICASSO4_PRODUCT_VRAM,
+            product: PICASSO4_Z2_PRODUCT_MEM1,
             serial: 0,
             size_bytes,
             backing: BoardBacking::Device(slot),
@@ -832,7 +844,7 @@ impl BoardSpec {
             name: "Picasso IV [Zorro III]".into(),
             version: ZorroVersion::III,
             manufacturer: PICASSO2_MANUFACTURER_ID,
-            product: PICASSO4_PRODUCT_VRAM,
+            product: PICASSO4_Z3_PRODUCT,
             serial: 0,
             size_bytes: PICASSO4_Z3_WINDOW_BYTES,
             backing: BoardBacking::Device(slot),

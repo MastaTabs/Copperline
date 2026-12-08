@@ -62,7 +62,7 @@ address each one gets:
 | Picasso II / II+ | `[rtg] card = "picasso2"` / `"picasso2plus"` | II | 2167 / 11 + 12 | 1-2M + 64K |
 | Graffity [Zorro II] | `[rtg] card = "graffityz2"` | II | 2092 / 34 + 33 | 1-2M + 128K |
 | Graffity [Zorro III] | `[rtg] card = "graffityz3"` | III | 2092 / 33 | 16M |
-| Picasso IV [Zorro II] | `[rtg] card = "picassoivz2"` | II | 2167 / 24 + 23 | 2-4M + 128K |
+| Picasso IV [Zorro II] | `[rtg] card = "picassoivz2"` | II | 2167 / 21 + 23 | 2-4M + 128K |
 | Picasso IV [Zorro III] | `[rtg] card = "picassoivz3"` | III | 2167 / 24 | 32M |
 
 The FMV module is put at the front of the chain because its ROM expects
@@ -689,15 +689,22 @@ redistributable, so `[rtg] picasso4_rom` must name a copy (see
 `PicassoIV.card` driver and its monitor file in the guest.
 
 The Zorro II variant enumerates like Picasso II and Graffity Z2 -- a chained
-VRAM aperture (product 24) and a 128 KB register/flash-ROM aperture (product
-23). The Zorro III variant is a single 32 MB window (product 24, no chained
-identity) with the register/flash-ROM aperture at its base and VRAM at
-`+$800000` (the real board's `PICASSOIV_VRAM2` offset):
+VRAM aperture (product 21, "MEM1" in the real board's own `FindBoards.c`)
+and a 128 KB register/flash-ROM aperture (product 23, "IO"). The Zorro III
+variant is a single 32 MB window (product 24, "Z3", no chained identity)
+with the register/flash-ROM aperture at its base and VRAM at `+$800000`
+(the real board's `PICASSOIV_VRAM2` offset). The two Zorro II product IDs
+matter beyond enumeration: the real resource's autoconfig scan switches on
+them to pick which register/memory offset formula applies to the board it
+just found, and product 24 is reserved for the Zorro III board's own
+single-board formula -- reusing it for the Z2 VRAM board (an earlier
+version of this model did) makes the real firmware compute the Z2 board's
+register base with the Z3 formula instead, landing it on unmapped bus:
 
 | product/offset | size | purpose |
 | --- | ---: | --- |
 | 23 (Z2) / base (Z3) | 128 KB | register/flash-ROM aperture |
-| 24 (Z2) / `+$800000` (Z3) | 2 or 4 MB | linear VRAM aperture |
+| 21 (Z2) / `+$800000` (Z3) | 2 or 4 MB | linear VRAM aperture |
 
 The register/flash-ROM aperture is bank-switched between the loaded ROM
 image and the CL-GD5446's VGA register file by a bank register at its
